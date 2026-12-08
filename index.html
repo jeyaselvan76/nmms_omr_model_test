@@ -327,29 +327,20 @@
       cursor: pointer;
     }
 
-    .score-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 0.75rem;
-      margin: 1rem 0;
-    }
-
-    .score-box {
-      background: #f8fafc;
-      border: 1px solid var(--border);
-      padding: 0.75rem;
+    .confirm-box {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      padding: 1rem;
       border-radius: 8px;
+      margin: 1rem 0;
       text-align: center;
     }
 
-    .score-box span {
+    .confirm-box strong {
       display: block;
-      font-size: 0.75rem;
-      color: var(--muted);
-    }
-
-    .score-box strong {
-      font-size: 1.35rem;
+      font-size: 1.15rem;
+      color: var(--success);
+      margin-bottom: 0.25rem;
     }
 
     @media (max-width: 768px) {
@@ -401,30 +392,20 @@
     </div>
   </div>
 
-  <!-- 2. Result Modal -->
+  <!-- 2. Submission Confirmation Modal (No Marks Shown) -->
   <div id="result-modal" class="modal-overlay" style="display: none;">
     <div class="modal-card">
-      <h2 id="result-title" style="color: var(--success);">Exam Evaluated!</h2>
+      <h2 style="color: var(--success);">Responses Submitted!</h2>
       <p id="result-student-info">Student ID: -</p>
-      <div class="score-grid">
-        <div class="score-box">
-          <span>Score</span>
-          <strong id="res-score" style="color: var(--primary);">0 / 90</strong>
-        </div>
-        <div class="score-box">
-          <span>Correct</span>
-          <strong id="res-correct" style="color: var(--success);">0</strong>
-        </div>
-        <div class="score-box">
-          <span>Wrong</span>
-          <strong id="res-wrong" style="color: var(--danger);">0</strong>
-        </div>
-        <div class="score-box">
-          <span>Unattempted</span>
-          <strong id="res-unattempted">0</strong>
-        </div>
+      <div class="confirm-box">
+        <strong id="res-attempted">0 / 90 Questions Answered</strong>
+        <span style="font-size: 0.85rem; color: var(--muted);">
+          Your OMR sheet has been recorded successfully. Marks will be published by your teacher after the official answer key is released.
+        </span>
       </div>
-      <p id="db-status" style="text-align: center; font-weight: 600;"></p>
+      <p style="text-align: center; font-size: 0.85rem; margin-bottom: 0;">
+        You may now close this window.
+      </p>
     </div>
   </div>
 
@@ -458,11 +439,11 @@
     <section class="omr-pane">
       <div class="omr-header">
         <strong>OMR Answer Sheet</strong>
-        <span style="font-size: 0.8rem; color: var(--muted);">Auto-graded via Google Sheet</span>
+        <span style="font-size: 0.8rem; color: var(--muted);">Select A, B, C, or D</span>
       </div>
       <div class="omr-list" id="omr-list"></div>
       <div class="omr-footer">
-        <button type="button" class="btn-submit" id="submit-exam-btn">Submit & Check Marks</button>
+        <button type="button" class="btn-submit" id="submit-exam-btn">Submit OMR Sheet</button>
       </div>
     </section>
   </main>
@@ -653,7 +634,7 @@
     });
 
     // =========================================================================
-    // SUBMIT TO GOOGLE SHEETS & FETCH EVALUATED SCORE
+    // SUBMIT TO GOOGLE SHEETS (CONFIRMATION ONLY)
     // =========================================================================
     document.getElementById("submit-exam-btn").addEventListener("click", () => {
       const count = Object.keys(userAnswers).length;
@@ -669,7 +650,7 @@
 
       const btn = document.getElementById("submit-exam-btn");
       btn.disabled = true;
-      btn.textContent = "Evaluating with Google Sheet...";
+      btn.textContent = "Submitting OMR Sheet...";
 
       try {
         const response = await fetch(SCRIPT_URL, {
@@ -694,13 +675,9 @@
         if (result.status === "success") {
           localStorage.removeItem(`nmms_${activeTestCode}_${studentId}`);
           document.getElementById("result-student-info").textContent =
-            `${activeTestCode.toUpperCase()} | ID: ${studentId}${studentName ? ` (${studentName})` : ""}`;
-          document.getElementById("res-score").textContent = `${result.score} / ${TOTAL_QUESTIONS}`;
-          document.getElementById("res-correct").textContent = result.correct;
-          document.getElementById("res-wrong").textContent = result.wrong;
-          document.getElementById("res-unattempted").textContent = result.unattempted;
-          document.getElementById("db-status").style.color = "var(--success)";
-          document.getElementById("db-status").textContent = `Saved to Responses_${activeTestCode}!`;
+            `${activeTestCode.toUpperCase()} | Student ID: ${studentId}${studentName ? ` (${studentName})` : ""}`;
+          document.getElementById("res-attempted").textContent =
+            `${result.answeredCount} / ${TOTAL_QUESTIONS} Questions Answered`;
           document.getElementById("result-modal").style.display = "flex";
         } else {
           throw new Error(result.message || "Unknown error");
