@@ -448,26 +448,39 @@
     </section>
   </main>
 
-  <script>
-    // =========================================================================
-    // CONFIGURATION
-    // =========================================================================
+ <script>
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzUHNRXafegB5JX0kLP0hpR1VfXtH3svhpatRyjmLPHH8scgtmhlNZcGcrNyT8LNTNB/exec";
-
     const TOTAL_QUESTIONS = 90;
     const EXAM_DURATION_MINUTES = 90;
 
-    // Pre-select dropdown if ?test=mat5 or ?test=sat5 is in the URL
     const urlParams = new URLSearchParams(window.location.search);
     const paramTest = (urlParams.get("test") || "").trim().toLowerCase();
     const testSelectEl = document.getElementById("test-select");
-    if (paramTest === "mat5" || paramTest === "sat5") {
-      testSelectEl.value = paramTest;
-    }
 
-    // =========================================================================
-    // STATE & PDF.JS INIT
-    // =========================================================================
+    // Fetch active tests dynamically from the 'Tests' tab in Google Sheets
+    async function loadActiveTests() {
+      testSelectEl.innerHTML = `<option value="">Loading available tests...</option>`;
+      try {
+        const res = await fetch(SCRIPT_URL);
+        const data = await res.json();
+        if (data.status === "success" && data.tests.length > 0) {
+          testSelectEl.innerHTML = data.tests
+            .map(t => `<option value="${t.code}">${t.title} (${t.code}.pdf)</option>`)
+            .join("");
+          if (paramTest && data.tests.some(t => t.code === paramTest)) {
+            testSelectEl.value = paramTest;
+          }
+        } else {
+          throw new Error("No active tests");
+        }
+      } catch (err) {
+        // Fallback if offline or 'Tests' tab not yet configured
+        const fallbackCode = paramTest || "mat5";
+        testSelectEl.innerHTML = `<option value="${fallbackCode}">${fallbackCode.toUpperCase()} (${fallbackCode}.pdf)</option>`;
+      }
+    }
+    loadActiveTests();
+
     let activeTestCode = "mat5";
     let studentId = "";
     let studentName = "";
@@ -481,9 +494,6 @@
     let pdfDoc = null;
     let pdfScale = 1.25;
 
-    // =========================================================================
-    // BUILD 90-QUESTION OMR BUBBLES
-    // =========================================================================
     const omrListEl = document.getElementById("omr-list");
     const answeredCountEl = document.getElementById("answered-count");
 
@@ -535,9 +545,6 @@
       answeredCountEl.textContent = `Answered: ${Object.keys(userAnswers).length} / ${TOTAL_QUESTIONS}`;
     }
 
-    // =========================================================================
-    // PDF LOADING (FROM URL OR LOCAL FILE UPLOAD)
-    // =========================================================================
     async function loadPdfFromSource(source, labelText) {
       const container = document.getElementById("pdf-viewer-container");
       container.innerHTML = `<p style="color:#cbd5e1; margin-top:2rem;">Loading ${labelText}...</p>`;
@@ -548,7 +555,7 @@
         container.innerHTML = `
           <div style="color:#fca5a5; text-align:center; padding:2rem;">
             <p><strong>Could not load "${labelText}".</strong></p>
-            <p style="font-size:0.85rem; margin-top:0.5rem;">Ensure <code>${labelText}</code> is uploaded in your GitHub repository root (exact lowercase), or use the blue <strong>Upload PDF</strong> button above.</p>
+            <p style="font-size:0.85rem; margin-top:0.5rem;">Upload <code>${labelText}</code> to your GitHub repo or click <strong>Upload PDF</strong> above.</p>
           </div>`;
       }
     }
@@ -573,8 +580,7 @@
       if (!file) return;
       const reader = new FileReader();
       reader.onload = function () {
-        const typedArray = new Uint8Array(this.result);
-        loadPdfFromSource(typedArray, file.name);
+        loadPdfFromSource(new Uint8Array(this.result), file.name);
       };
       reader.readAsArrayBuffer(file);
     }
@@ -591,17 +597,15 @@
       if (pdfScale > 0.6) { pdfScale -= 0.2; renderPdfPages(); }
     });
 
-    // =========================================================================
-    // LOGIN & TIMER
-    // =========================================================================
     document.getElementById("login-form").addEventListener("submit", (e) => {
       e.preventDefault();
       activeTestCode = testSelectEl.value.trim().toLowerCase();
+      if (!activeTestCode) return;
+
       studentId = document.getElementById("student-id").value.trim().toUpperCase();
       studentName = document.getElementById("student-name").value.trim();
       const uploadedFile = document.getElementById("modal-pdf-upload").files[0];
 
-      const pdfFileName = `./${activeTestCode}.pdf`;
       document.title = `NMMS ${activeTestCode.toUpperCase()} - 90 MCQ Exam`;
       document.getElementById("header-title").textContent = `NMMS ${activeTestCode.toUpperCase()} Practice Test`;
       document.getElementById("pdf-label").textContent = `${activeTestCode.toUpperCase()} Question Paper`;
@@ -617,7 +621,7 @@
       if (uploadedFile) {
         handleFileUpload(uploadedFile);
       } else {
-        loadPdfFromSource(pdfFileName, `${activeTestCode}.pdf`);
+        loadPdfFromSource(`./${activeTestCode}.pdf`, `${activeTestCode}.pdf`);
       }
 
       timerInterval = setInterval(() => {
@@ -633,9 +637,6 @@
       }, 1000);
     });
 
-    // =========================================================================
-    // SUBMIT TO GOOGLE SHEETS (CONFIRMATION ONLY)
-    // =========================================================================
     document.getElementById("submit-exam-btn").addEventListener("click", () => {
       const count = Object.keys(userAnswers).length;
       if (confirm(`Submit ${count} / ${TOTAL_QUESTIONS} answered questions for ${activeTestCode.toUpperCase()}?`)) {
@@ -690,6 +691,5 @@
         btn.textContent = "Retry Submit";
       }
     }
-  </script>
-</body>
+  </script></body>
 </html>
