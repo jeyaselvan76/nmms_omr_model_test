@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>90-MCQ Online OMR Exam (Google Sheets)</title>
+  <title>NMMS 90-MCQ Online OMR Exam</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
     :root {
@@ -305,12 +305,14 @@
     }
 
     .form-group input[type="text"],
+    .form-group select,
     .form-group input[type="file"] {
       width: 100%;
       padding: 0.65rem;
       border: 1px solid #cbd5e1;
       border-radius: 6px;
       font-size: 0.95rem;
+      background: #fff;
     }
 
     .btn-primary {
@@ -369,22 +371,29 @@
 </head>
 <body>
 
-  <!-- 1. Login & PDF Selection Modal -->
+  <!-- 1. Login & Test Selection Modal -->
   <div id="login-modal" class="modal-overlay">
     <div class="modal-card">
-      <h2>90-MCQ Online Exam</h2>
-      <p>Enter your Student ID to begin. If the question paper is not pre-loaded, select the PDF file.</p>
+      <h2>NMMS 90-MCQ Online Exam</h2>
+      <p>Select your paper and enter your Student ID to begin.</p>
       <form id="login-form">
         <div class="form-group">
+          <label for="test-select">Select Question Paper *</label>
+          <select id="test-select">
+            <option value="mat5">MAT 5 (mat5.pdf)</option>
+            <option value="sat5">SAT 5 (sat5.pdf)</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label for="student-id">Student ID *</label>
-          <input type="text" id="student-id" placeholder="e.g., STU101" required />
+          <input type="text" id="student-id" placeholder="e.g., 1012030" required />
         </div>
         <div class="form-group">
           <label for="student-name">Student Name</label>
           <input type="text" id="student-name" placeholder="Enter your name" />
         </div>
         <div class="form-group">
-          <label for="modal-pdf-upload">Question Paper PDF (Optional if hosted)</label>
+          <label for="modal-pdf-upload">Local PDF Override (Optional)</label>
           <input type="file" id="modal-pdf-upload" accept="application/pdf" />
         </div>
         <button type="submit" class="btn-primary">Start Exam</button>
@@ -421,7 +430,7 @@
 
   <!-- 3. Header -->
   <header>
-    <div class="exam-title">90-MCQ Practice Test</div>
+    <div class="exam-title" id="header-title">NMMS 90-MCQ Practice Test</div>
     <div class="status-bar">
       <span class="badge" id="display-stud-id">ID: -</span>
       <span class="badge" id="answered-count">Answered: 0 / 90</span>
@@ -433,7 +442,7 @@
   <main class="split-container">
     <section class="pdf-pane">
       <div class="pdf-toolbar">
-        <span>Question Paper</span>
+        <span id="pdf-label">Question Paper</span>
         <div class="pdf-controls">
           <label class="upload-label" for="toolbar-pdf-upload">Upload PDF</label>
           <input type="file" id="toolbar-pdf-upload" accept="application/pdf" style="display: none;" />
@@ -442,7 +451,7 @@
         </div>
       </div>
       <div id="pdf-viewer-container">
-        <p style="color: #cbd5e1; margin-top: 2rem;">No PDF loaded yet. Click "Upload PDF" above.</p>
+        <p style="color: #cbd5e1; margin-top: 2rem;">Waiting to start exam...</p>
       </div>
     </section>
 
@@ -462,20 +471,23 @@
     // =========================================================================
     // CONFIGURATION
     // =========================================================================
-    // Paste your deployed Google Apps Script Web App URL here:
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzUHNRXafegB5JX0kLP0hpR1VfXtH3svhpatRyjmLPHH8scgtmhlNZcGcrNyT8LNTNB/exec";
-
-   // Reads ?pdf=filename.pdf from the URL, or falls back to ./qp90.pdf
-const urlParams = new URLSearchParams(window.location.search);
-const customPdf = urlParams.get("pdf");
-const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
 
     const TOTAL_QUESTIONS = 90;
     const EXAM_DURATION_MINUTES = 90;
 
+    // Pre-select dropdown if ?test=mat5 or ?test=sat5 is in the URL
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramTest = (urlParams.get("test") || "").trim().toLowerCase();
+    const testSelectEl = document.getElementById("test-select");
+    if (paramTest === "mat5" || paramTest === "sat5") {
+      testSelectEl.value = paramTest;
+    }
+
     // =========================================================================
     // STATE & PDF.JS INIT
     // =========================================================================
+    let activeTestCode = "mat5";
     let studentId = "";
     let studentName = "";
     let userAnswers = {};
@@ -522,7 +534,7 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
         const q = e.target.name.replace("q_", "");
         userAnswers[q] = e.target.value;
         document.getElementById(`row_${q}`).classList.add("answered");
-        localStorage.setItem(`sheet_exam_${studentId}`, JSON.stringify(userAnswers));
+        localStorage.setItem(`nmms_${activeTestCode}_${studentId}`, JSON.stringify(userAnswers));
         updateCount();
       }
     });
@@ -533,7 +545,7 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
         delete userAnswers[q];
         document.querySelectorAll(`input[name="q_${q}"]`).forEach(r => (r.checked = false));
         document.getElementById(`row_${q}`).classList.remove("answered");
-        localStorage.setItem(`sheet_exam_${studentId}`, JSON.stringify(userAnswers));
+        localStorage.setItem(`nmms_${activeTestCode}_${studentId}`, JSON.stringify(userAnswers));
         updateCount();
       }
     });
@@ -545,17 +557,17 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
     // =========================================================================
     // PDF LOADING (FROM URL OR LOCAL FILE UPLOAD)
     // =========================================================================
-    async function loadPdfFromSource(source) {
+    async function loadPdfFromSource(source, labelText) {
       const container = document.getElementById("pdf-viewer-container");
-      container.innerHTML = `<p style="color:#cbd5e1; margin-top:2rem;">Rendering PDF...</p>`;
+      container.innerHTML = `<p style="color:#cbd5e1; margin-top:2rem;">Loading ${labelText}...</p>`;
       try {
         pdfDoc = await pdfjsLib.getDocument(source).promise;
         renderPdfPages();
       } catch (err) {
         container.innerHTML = `
           <div style="color:#fca5a5; text-align:center; padding:2rem;">
-            <p><strong>No default PDF found at "${DEFAULT_PDF_URL}".</strong></p>
-            <p style="font-size:0.85rem; margin-top:0.5rem;">Click the blue <strong>Upload PDF</strong> button in the toolbar above to load your Question Paper.</p>
+            <p><strong>Could not load "${labelText}".</strong></p>
+            <p style="font-size:0.85rem; margin-top:0.5rem;">Ensure <code>${labelText}</code> is uploaded in your GitHub repository root (exact lowercase), or use the blue <strong>Upload PDF</strong> button above.</p>
           </div>`;
       }
     }
@@ -581,7 +593,7 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
       const reader = new FileReader();
       reader.onload = function () {
         const typedArray = new Uint8Array(this.result);
-        loadPdfFromSource(typedArray);
+        loadPdfFromSource(typedArray, file.name);
       };
       reader.readAsArrayBuffer(file);
     }
@@ -603,11 +615,17 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
     // =========================================================================
     document.getElementById("login-form").addEventListener("submit", (e) => {
       e.preventDefault();
+      activeTestCode = testSelectEl.value.trim().toLowerCase();
       studentId = document.getElementById("student-id").value.trim().toUpperCase();
       studentName = document.getElementById("student-name").value.trim();
       const uploadedFile = document.getElementById("modal-pdf-upload").files[0];
 
-      const backup = localStorage.getItem(`sheet_exam_${studentId}`);
+      const pdfFileName = `./${activeTestCode}.pdf`;
+      document.title = `NMMS ${activeTestCode.toUpperCase()} - 90 MCQ Exam`;
+      document.getElementById("header-title").textContent = `NMMS ${activeTestCode.toUpperCase()} Practice Test`;
+      document.getElementById("pdf-label").textContent = `${activeTestCode.toUpperCase()} Question Paper`;
+
+      const backup = localStorage.getItem(`nmms_${activeTestCode}_${studentId}`);
       if (backup) userAnswers = JSON.parse(backup);
 
       document.getElementById("display-stud-id").textContent = `ID: ${studentId}`;
@@ -617,8 +635,8 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
 
       if (uploadedFile) {
         handleFileUpload(uploadedFile);
-      } else if (DEFAULT_PDF_URL) {
-        loadPdfFromSource(DEFAULT_PDF_URL);
+      } else {
+        loadPdfFromSource(pdfFileName, `${activeTestCode}.pdf`);
       }
 
       timerInterval = setInterval(() => {
@@ -639,7 +657,7 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
     // =========================================================================
     document.getElementById("submit-exam-btn").addEventListener("click", () => {
       const count = Object.keys(userAnswers).length;
-      if (confirm(`Submit ${count} / ${TOTAL_QUESTIONS} answered questions?`)) {
+      if (confirm(`Submit ${count} / ${TOTAL_QUESTIONS} answered questions for ${activeTestCode.toUpperCase()}?`)) {
         submitToGoogleSheet();
       }
     });
@@ -654,11 +672,11 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
       btn.textContent = "Evaluating with Google Sheet...";
 
       try {
-        // Send as text/plain to avoid CORS preflight issues with Google Apps Script
         const response = await fetch(SCRIPT_URL, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
+            testCode: activeTestCode,
             studentId,
             studentName,
             answers: userAnswers
@@ -674,15 +692,15 @@ const DEFAULT_PDF_URL = customPdf ? `./${customPdf}` : "./qp90.pdf";
         }
 
         if (result.status === "success") {
-          localStorage.removeItem(`sheet_exam_${studentId}`);
+          localStorage.removeItem(`nmms_${activeTestCode}_${studentId}`);
           document.getElementById("result-student-info").textContent =
-            `Student ID: ${studentId}${studentName ? ` (${studentName})` : ""}`;
+            `${activeTestCode.toUpperCase()} | ID: ${studentId}${studentName ? ` (${studentName})` : ""}`;
           document.getElementById("res-score").textContent = `${result.score} / ${TOTAL_QUESTIONS}`;
           document.getElementById("res-correct").textContent = result.correct;
           document.getElementById("res-wrong").textContent = result.wrong;
           document.getElementById("res-unattempted").textContent = result.unattempted;
           document.getElementById("db-status").style.color = "var(--success)";
-          document.getElementById("db-status").textContent = "Recorded in Google Sheet!";
+          document.getElementById("db-status").textContent = `Saved to Responses_${activeTestCode}!`;
           document.getElementById("result-modal").style.display = "flex";
         } else {
           throw new Error(result.message || "Unknown error");
